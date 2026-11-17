@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -26,22 +25,34 @@ TPEX_HEADERS = {"Referer": "https://www.tpex.org.tw/"}
 YOY_FIELD = "營業收入-去年同月增減(%)"
 
 
-def resolve_session(client: HttpClient, today: date, mode: str, settings: Settings) -> date | None:
-    """排程只分析今天的收盤。手動執行時，若今天還沒有資料，改看最近一個交易日。"""
-    if _has_session(client, today, settings):
-        return today
-    if mode == "schedule":
-        if today.weekday() >= 5:
-            return None
-        for _ in range(2):
-            logger.info("今天是交易日但收盤資料還沒齊，20 秒後再查一次")
-            time.sleep(20)
-            if _has_session(client, today, settings):
-                return today
-        return None
+def scheduled_anchor(today: date) -> date:
+    """早上六點的報告看昨天。今天的盤還沒開。"""
+    return today - timedelta(days=1)
 
-    cursor = today
-    for _ in range(10):
+
+def closing_note(today: date, session: date, mode: str) -> str:
+    """排程若昨天沒有收盤，或手動執行時今天還沒收盤，說明這份其實是哪一天。"""
+    if mode == "schedule":
+        yesterday = scheduled_anchor(today)
+        if session != yesterday:
+            return (
+                f"昨日 {yesterday.isoformat()} 非交易日，"
+                f"這份是最近交易日 {session.isoformat()} 的收盤。"
+            )
+        return ""
+    if session != today:
+        return (
+            f"今天 {today.isoformat()} 尚無收盤資料，"
+            f"這份是最近交易日 {session.isoformat()} 的結果。"
+        )
+    return ""
+
+
+def resolve_session(client: HttpClient, today: date, mode: str, settings: Settings) -> date | None:
+    """排程從昨天往前找最近一個有收盤的交易日。手動執行則從今天往前找。"""
+    start = scheduled_anchor(today) if mode == "schedule" else today
+    cursor = start
+    for _ in range(12):
         if cursor.weekday() < 5 and _has_session(client, cursor, settings):
             return cursor
         cursor -= timedelta(days=1)

@@ -16,6 +16,7 @@ from scanner.config import Settings
 from scanner.fundamentals import evaluate
 from scanner.http_client import HttpClient
 from scanner.market_data import (
+    closing_note,
     load_foreign_net,
     load_official_revenue_yoy,
     load_price_history,
@@ -66,7 +67,9 @@ def run() -> int:
     client = HttpClient()
     session = resolve_session(client, today, mode, settings)
     if session is None:
-        logger.info("今日非交易日，或收盤資料尚未公布，不推播")
+        text = f"台股盤後選股 {today.isoformat()}：沒有抓到最近的收盤資料，這次沒有清單。"
+        logger.info(text)
+        send_message(text)
         return 0
 
     market_dates, bars_by_id, price_notes = load_price_history(client, session, settings)
@@ -91,9 +94,7 @@ def run() -> int:
     picks = _apply_fundamentals(client, candidates, session, settings)
     picks.sort(key=lambda pick: (-pick.score, -pick.foreign_net_shares, pick.stock_id))
     top = picks[: settings.top_n]
-    manual_note = ""
-    if mode != "schedule" and session != today:
-        manual_note = f"今天 {today.isoformat()} 尚無收盤資料，這份是最近交易日 {session.isoformat()} 的結果。"
+    manual_note = closing_note(today, session, mode)
     text = format_report(session, top, len(picks), settings, note=note, manual_note=manual_note)
     if top:
         frame = pd.DataFrame(

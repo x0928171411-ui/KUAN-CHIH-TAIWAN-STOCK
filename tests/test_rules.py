@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scanner.config import Settings
-from scanner.market_data import _bars_from_table, _foreign_column, _to_float
+from scanner.market_data import _bars_from_table, _foreign_column, _to_float, closing_note, scheduled_anchor
 from scanner.models import Bar, Pick
 from scanner.report import format_report
 from scanner.rules import (
@@ -183,6 +183,18 @@ class RuleTests(unittest.TestCase):
             "外陸資買賣超股數(不含外資自營商)",
         )
         self.assertEqual(foreign, {"2330": 12000.0})
+
+    def test_morning_schedule_uses_yesterday(self) -> None:
+        self.assertEqual(scheduled_anchor(date(2026, 11, 17)), date(2026, 11, 16))
+        self.assertEqual(scheduled_anchor(date(2026, 11, 16)), date(2026, 11, 15))
+        self.assertEqual(closing_note(date(2026, 11, 17), date(2026, 11, 16), "schedule"), "")
+        holiday = closing_note(date(2026, 11, 16), date(2026, 11, 13), "schedule")
+        self.assertIn("2026-11-15", holiday)
+        self.assertIn("2026-11-13", holiday)
+        self.assertEqual(closing_note(date(2026, 11, 17), date(2026, 11, 17), "manual"), "")
+        manual = closing_note(date(2026, 11, 17), date(2026, 11, 16), "manual")
+        self.assertIn("尚無收盤資料", manual)
+        self.assertIn("2026-11-16", manual)
 
 
 if __name__ == "__main__":
